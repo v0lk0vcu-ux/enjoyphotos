@@ -1,9 +1,9 @@
 {
-  "name": "librephotos-desktop",
+  "name": "enjoyphotos-desktop",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "LibrePhotos desktop viewer (Tauri 2 prototype). Not an npm workspace: it keeps its own install.",
+  "description": "EnjoyPhotos desktop viewer (Tauri 2 prototype). Not an npm workspace: it keeps its own install.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
