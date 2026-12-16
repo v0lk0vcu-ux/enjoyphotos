@@ -38,7 +38,7 @@ function createConfig() {
     : { href: `${SITE_URL}${DEVELOPMENT_START}`, target: "_self" };
 
   const config = {
-    title: "LibrePhotos",
+    title: "Enjoy Photos",
     tagline: "A self-hosted open source photo management service.",
     favicon: "img/favicon.ico",
 
@@ -123,14 +123,14 @@ function createConfig() {
           { property: "og:image:width", content: "1200" },
           { property: "og:image:height", content: "630" },
           { property: "og:image:type", content: "image/jpeg" },
-          { property: "og:image:alt", content: "LibrePhotos: self-hosted photo management" },
-          { name: "twitter:image:alt", content: "LibrePhotos: self-hosted photo management" },
+          { property: "og:image:alt", content: "Enjoy Photos: self-hosted photo management" },
+          { name: "twitter:image:alt", content: "Enjoy Photos: self-hosted photo management" },
         ],
         colorMode: { respectPrefersColorScheme: true },
         navbar: {
-          title: "LibrePhotos",
+          title: "Enjoy Photos",
           logo: {
-            alt: "LibrePhotos logo",
+            alt: "Enjoy Photos logo",
             src: "brand/logo.png",
             srcDark: "brand/logo-white.png",
           },
@@ -158,7 +158,7 @@ function createConfig() {
                 { to: "/use-cases/archivists", label: "Archivists and family historians" },
                 { to: "/use-cases/families", label: "Families" },
                 { to: "/use-cases/self-hosters", label: "Self-hosters and homelab users" },
-                { to: "/viewer", label: "LibrePhotos Viewer (desktop app)" },
+                { to: "/viewer", label: "Enjoy Photos Viewer (desktop app)" },
               ],
             },
             { to: "/roadmap", label: "Roadmap", position: "left", className: "navbar__wide" },
@@ -241,7 +241,7 @@ function createConfig() {
                   to: "/roadmap",
                 },
                 {
-                  label: "LibrePhotos Viewer",
+                  label: "Enjoy Photos Viewer",
                   to: "/viewer",
                 },
                 {
@@ -264,7 +264,7 @@ function createConfig() {
               ],
             },
           ],
-          copyright: `Copyright © ${new Date().getFullYear()} LibrePhotos. Built with Docusaurus.`,
+          copyright: `Copyright © ${new Date().getFullYear()} Enjoy Photos. Built with Docusaurus.`,
         },
         prism: {
           theme: lightCodeTheme,

@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "LibrePhotos",
-    "slug": "librephotos-mobile",
+    "name": "Enjoy Photos",
+    "slug": "enjoyphotos-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "librephotos",
+    "scheme": "enjoyphotos",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
