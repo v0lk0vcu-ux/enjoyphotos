@@ -1,0 +1,81 @@
+name: Build Windows & Android (Enjoy Photos)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ dev, main ]
+
+permissions:
+  contents: read
+
+jobs:
+  # ──────────────────────────────────────────────
+  # WINDOWS: Instalador con Inno Setup
+  # ──────────────────────────────────────────────
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      INNO_SETUP_VERSION: "6.7.1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: pip install -r apps/backend/requirements.txt -r apps/backend/requirements.dev.txt
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --version $env:INNO_SETUP_VERSION --allow-downgrade -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed" }
+
+      - name: Build installer
+        working-directory: apps/backend
+        shell: pwsh
+        run: |
+          python scripts/build_installer.py
+          if ($LASTEXITCODE -ne 0) { throw "build_installer.py failed" }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EnjoyPhotos-Setup
+          path: apps/backend/**/*.exe
+          if-no-files-found: error
+
+  # ──────────────────────────────────────────────
+  # ANDROID: APK con Expo + Gradle
+  # ──────────────────────────────────────────────
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Build Android APK
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew assembleRelease
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EnjoyPhotos-APK
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
