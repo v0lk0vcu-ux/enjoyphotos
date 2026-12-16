@@ -68,11 +68,26 @@ jobs:
           if [ -f requirements.standalone.txt ]; then pip install -r requirements.standalone.txt; fi
           pip install psutil requests pillow
 
-      - name: Install npm dependencies (monorepo root)
+      - name: Install npm dependencies (monorepo root workspaces)
         run: npm ci --no-audit --no-fund
 
+      - name: Install frontend dependencies (Yarn, independent from the npm workspace)
+        working-directory: apps/frontend
+        shell: bash
+        run: |
+          corepack enable
+          yarn install --frozen-lockfile
+
       - name: Build the frontend
-        run: npm run build --workspace apps/frontend
+        working-directory: apps/frontend
+        shell: bash
+        run: |
+          yarn build
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "::error::frontend build failed with exit code $status"
+            exit 1
+          fi
 
       - name: Build the standalone backend
         working-directory: apps/backend
@@ -139,7 +154,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION_ANDROID }}
 
-      - name: Install npm dependencies (monorepo root)
+      - name: Install npm dependencies (monorepo root workspaces)
         run: npm ci --no-audit --no-fund
 
       - name: Prebuild the Android native project
