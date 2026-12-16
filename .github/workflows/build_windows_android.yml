@@ -1,32 +1,57 @@
-name: Build Windows & Android (Enjoy Photos)
+name: build-windows-android
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to stamp and release (e.g. 1.0.0). Required to publish a GitHub Release; leave empty to build artifacts only.'
+        required: false
+        default: ''
   push:
-    branches: [ dev, main ]
+    branches:
+      - dev
+      - main
+    paths:
+      - 'apps/backend/**'
+      - 'apps/frontend/**'
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build_windows_android.yml'
 
 permissions:
   contents: read
 
+concurrency:
+  group: build-windows-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  INNO_SETUP_VERSION: "6.7.1"
+  NODE_VERSION_WINDOWS: '26'
+  NODE_VERSION_ANDROID: '20'
+  JAVA_VERSION_ANDROID: '17'
+
 jobs:
-  # ──────────────────────────────────────────────
-  # WINDOWS: Instalador con Inno Setup
-  # ──────────────────────────────────────────────
-  build-windows:
+  windows-installer:
     runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      INNO_SETUP_VERSION: "6.7.1"
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: pip install -r apps/backend/requirements.txt -r apps/backend/requirements.dev.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION_WINDOWS }}
 
       - name: Install Inno Setup
         shell: pwsh
@@ -34,48 +59,193 @@ jobs:
           choco install innosetup --version $env:INNO_SETUP_VERSION --allow-downgrade -y --no-progress
           if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed" }
 
-      - name: Build installer
+      - name: Install Python dependencies
         working-directory: apps/backend
-        shell: pwsh
+        shell: bash
         run: |
-          python scripts/build_installer.py
-          if ($LASTEXITCODE -ne 0) { throw "build_installer.py failed" }
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f requirements.standalone.txt ]; then pip install -r requirements.standalone.txt; fi
+          pip install psutil requests pillow
 
-      - name: Upload installer artifact
+      - name: Install npm dependencies (monorepo root)
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the frontend
+        run: npm run build --workspace apps/frontend
+
+      - name: Build the standalone backend
+        working-directory: apps/backend
+        shell: bash
+        run: |
+          python scripts/build_standalone.py --zip
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "::error::build_standalone.py failed with exit code $status"
+            exit 1
+          fi
+
+      - name: Build the Inno Setup installer
+        working-directory: apps/backend
+        shell: bash
+        run: |
+          ARGS=""
+          if [ -n "${{ inputs.version }}" ]; then
+            ARGS="--version ${{ inputs.version }}"
+          fi
+          python scripts/build_installer.py $ARGS
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "::error::build_installer.py failed with exit code $status"
+            exit 1
+          fi
+
+      - name: Locate the installer
+        id: find-exe
+        shell: bash
+        run: |
+          exe=$(find apps/backend/build -type f -iname '*setup*.exe' | head -n 1)
+          if [ -z "$exe" ]; then
+            echo "::error::No Setup .exe found under apps/backend/build"
+            find apps/backend/build -type f | head -n 50
+            exit 1
+          fi
+          echo "Found installer: $exe"
+          echo "exe=$exe" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the Windows installer (artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: EnjoyPhotos-Setup
-          path: apps/backend/**/*.exe
+          name: EnjoyPhotos-windows-installer
+          path: ${{ steps.find-exe.outputs.exe }}
           if-no-files-found: error
+          retention-days: 14
 
-  # ──────────────────────────────────────────────
-  # ANDROID: APK con Expo + Gradle
-  # ──────────────────────────────────────────────
-  build-android:
+  android-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: "24"
-          cache: "npm"
+          persist-credentials: false
 
-      - name: Install root dependencies
-        run: npm ci
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION_ANDROID }}
 
-      - name: Build Android APK
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION_ANDROID }}
+
+      - name: Install npm dependencies (monorepo root)
+        run: npm ci --no-audit --no-fund
+
+      - name: Prebuild the Android native project
         working-directory: apps/mobile
-        run: |
-          npx expo prebuild --platform android --no-install
-          cd android
-          ./gradlew assembleRelease
+        run: npx expo prebuild --platform android --no-install
 
-      - name: Upload APK artifact
+      - name: Build the release APK
+        working-directory: apps/mobile/android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon --warning-mode=none
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "::error::gradlew assembleRelease failed with exit code $status"
+            exit 1
+          fi
+
+      - name: Locate the APK
+        id: find-apk
+        shell: bash
+        run: |
+          apk=$(find apps/mobile/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)
+          if [ -z "$apk" ]; then
+            echo "::error::No APK found under apps/mobile/android/app/build/outputs/apk"
+            find apps/mobile/android/app/build -type f | head -n 50
+            exit 1
+          fi
+          echo "Found APK: $apk"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the Android APK (artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: EnjoyPhotos-APK
-          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          name: EnjoyPhotos-android-apk
+          path: ${{ steps.find-apk.outputs.apk }}
           if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: [windows-installer, android-apk]
+    if: ${{ inputs.version != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download the Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: EnjoyPhotos-windows-installer
+          path: artifacts-windows
+
+      - name: Download the Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: EnjoyPhotos-android-apk
+          path: artifacts-android
+
+      - name: Prepare release assets
+        id: prep
+        shell: bash
+        run: |
+          VERSION="${{ inputs.version }}"
+          exe=$(find artifacts-windows -type f -name '*.exe' | head -n 1)
+          apk=$(find artifacts-android -type f -name '*.apk' | head -n 1)
+          if [ -z "$exe" ] || [ -z "$apk" ]; then
+            echo "::error::Missing exe ($exe) or apk ($apk) in downloaded artifacts"
+            exit 1
+          fi
+          mkdir -p release-assets
+          cp "$exe" "release-assets/EnjoyPhotos-${VERSION}-windows-x64-setup.exe"
+          cp "$apk" "release-assets/EnjoyPhotos-${VERSION}-android.apk"
+          (cd release-assets && sha256sum ./* > SHA256SUMS && cat SHA256SUMS)
+          ls -lh release-assets
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          TAG="${{ steps.prep.outputs.tag }}"
+          VERSION="${{ inputs.version }}"
+          NOTES="Enjoy Photos $VERSION
+
+          Automated build from commit ${{ github.sha }} on branch \`${{ github.ref_name }}\`.
+
+          ## Assets
+          - \`EnjoyPhotos-${VERSION}-windows-x64-setup.exe\` — Windows installer (Inno Setup)
+          - \`EnjoyPhotos-${VERSION}-android.apk\` — Android APK (release build)
+          - \`SHA256SUMS\` — checksums for both
+
+          ## Notes
+          - The Android APK is signed with the debug key unless a keystore is configured. It installs on devices but is not Play Store-ready.
+          - The Windows installer is unsigned; Windows SmartScreen may warn on first run.
+          "
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, uploading assets with --clobber"
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Enjoy Photos $TAG" \
+              --notes "$NOTES" \
+              --target "${{ github.sha }}"
+          fi
+          echo "Release URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
