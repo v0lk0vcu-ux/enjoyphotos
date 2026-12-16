@@ -59,7 +59,7 @@ type View = { folder: string; files: FileEntry[]; index: number; limited: boolea
 
 const IDLE_MS = 2500;
 const PREWARM_DELAY_MS = 2000;
-const APP_NAME = "LibrePhotos Viewer";
+const APP_NAME = "Enjoy Photos Viewer";
 
 const clampIndex = (i: number, n: number) => Math.max(0, Math.min(n - 1, i));
 
